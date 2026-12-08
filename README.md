@@ -17,3 +17,5 @@ Windows 용지 설정이 A4여도 바로 인쇄할 수 있습니다. 프로그�
 ## 소스에서 빌드
 
 Windows에서 저장소의 build.cmd를 실행하면 dist 폴더에 BongtuPrint.exe가 생성됩니다. 위치 설정은 사용자 계정의 LocalAppData 아래 BongtuPrint/settings.xml에 저장합니다. 부서와 이름은 설정 파일에 기록하지 않습니다.
+
+소스 구조, 테스트 명령, 배포 절차와 HP P1566 실기 확인 항목은 [개발 인수인계 문서](HANDOFF.md)에 정리했습니다.
