@@ -38,11 +38,28 @@ namespace Bongtu
     {
         public string Text;
         public RectangleF Box;
-        public float FontSize;
     }
 
     internal sealed class Inscription
     {
+        const float PointSize = 25f;
+        internal const float EmSizeMm = PointSize * 25.4f / 72f;
+        const float RowPitch = 10f, ColumnPitch = 12.5f;
+        static readonly FontFamily LetterFamily = SelectLetterFamily();
+
+        static FontFamily SelectLetterFamily()
+        {
+            string[] families = Environment.OSVersion.Platform == PlatformID.Win32NT
+                ? new[] { "GungsuhChe", "궁서체", "Gungsuh", "궁서", "Batang", "Malgun Gothic" }
+                : new[] { "Noto Serif CJK KR", "Noto Sans CJK KR" };
+            foreach (string name in families)
+            {
+                try { return new FontFamily(name); }
+                catch (ArgumentException) { } // This optional font is not installed.
+            }
+            return FontFamily.GenericSerif;
+        }
+
         public readonly Envelope Paper;
         public readonly List<Letter> Letters = new List<Letter>();
         public readonly bool Reverse;
@@ -55,24 +72,32 @@ namespace Bongtu
             feed = adjustment.Feed;
             float x = 16 + (float)adjustment.Right;
             float bottom = paper.Height - 19 + (float)adjustment.Down;
-            AddColumn(name, x, bottom, 6.2f, 8f);
-            AddColumn(department, x + 10, bottom - 4, 4.4f, 5.9f);
+            // Reserve the same space for the open flap even after position calibration.
+            int nameRows = (int)((paper.Height - 19 - 20) / RowPitch);
+            int deptRows = (int)((paper.Height - 23 - 20) / RowPitch);
+            int nameColumns = AddColumns(name, x, bottom, nameRows);
+            AddColumns(department, x + ColumnPitch * nameColumns, bottom - 4, deptRows);
         }
 
-        private void AddColumn(string text, float x, float bottom, float fontSize, float step)
+        private int AddColumns(string text, float leftColumnX, float bottom, int maxRows)
         {
             string clean = text.Trim().Normalize(NormalizationForm.FormC);
             int[] starts = StringInfo.ParseCombiningCharacters(clean);
+            int columns = Math.Max(1, (starts.Length + maxRows - 1) / maxRows);
+            int rows = (starts.Length + columns - 1) / columns;
             for (int i = 0; i < starts.Length; i++)
             {
                 int end = i + 1 == starts.Length ? clean.Length : starts[i + 1];
                 string value = clean.Substring(starts[i], end - starts[i]);
                 if (string.IsNullOrWhiteSpace(value)) continue;
+                // Read down each column, starting at the rightmost column of the field.
+                float x = leftColumnX + (columns - 1 - i / rows) * ColumnPitch;
+                float y = bottom - (rows - i % rows) * RowPitch;
                 Letters.Add(new Letter {
-                    Text = value, FontSize = fontSize,
-                    Box = new RectangleF(x - step / 2, bottom - step * (starts.Length - i), step, step)
+                    Text = value, Box = new RectangleF(x - RowPitch / 2, y, RowPitch, RowPitch)
                 });
             }
+            return columns;
         }
 
         public bool FitsEnvelope()
@@ -101,23 +126,18 @@ namespace Bongtu
                     g.RotateTransform(180);
                 }
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                bool windows = Environment.OSVersion.Platform == PlatformID.Win32NT;
-                using (var preferred = new Font(windows ? "Batang" : "Noto Serif CJK KR", 12))
-                using (var fallback = new Font(windows ? "Malgun Gothic" : "Noto Sans CJK KR", 12))
                 using (var brush = new SolidBrush(ink))
                 using (var format = new StringFormat(StringFormat.GenericTypographic))
                 {
-                    bool hasBatang = preferred.Name == "Batang" || preferred.Name == "바탕";
-                    FontFamily family = windows && !hasBatang ? fallback.FontFamily : preferred.FontFamily;
                     foreach (Letter letter in Letters)
                     {
                         // Use the same scalable glyph outlines for the screen and the printer.
                         using (var glyph = new GraphicsPath())
                         {
-                            glyph.AddString(letter.Text, family, (int)FontStyle.Regular, 1000, PointF.Empty, format);
+                            glyph.AddString(letter.Text, LetterFamily, (int)FontStyle.Regular, 1000, PointF.Empty, format);
                             if (glyph.PointCount == 0) continue;
                             RectangleF bounds = glyph.GetBounds();
-                            float scale = Math.Min(letter.FontSize / 1000f,
+                            float scale = Math.Min(EmSizeMm / 1000f,
                                 Math.Min(letter.Box.Width / bounds.Width, letter.Box.Height / bounds.Height));
                             float x = letter.Box.X + letter.Box.Width / 2 - (bounds.X + bounds.Width / 2) * scale;
                             float y = letter.Box.Y + letter.Box.Height / 2 - (bounds.Y + bounds.Height / 2) * scale;

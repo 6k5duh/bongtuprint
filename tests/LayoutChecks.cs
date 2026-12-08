@@ -33,7 +33,9 @@ namespace Bongtu
             Require(string.Concat(page.Letters.Select(l => l.Text)) == "홍길동총무부", "글자 순서");
             Require(page.Letters[0].Box.Bottom <= page.Letters[1].Box.Top, "세로쓰기");
             Require(page.Letters[3].Box.Left > page.Letters[0].Box.Right, "이름 오른쪽 부서");
-            Require(page.Letters[3].FontSize < page.Letters[0].FontSize, "부서의 글자 크기");
+            Require(Math.Abs(Inscription.EmSizeMm - 8.81944f) < 0.0001f, "25pt 실측 크기");
+            Require(page.Letters.All(l => l.Box.Width >= Inscription.EmSizeMm &&
+                l.Box.Height >= Inscription.EmSizeMm), "이름과 부서 글자 공간");
             Require(page.FitsEnvelope(), "기본 위치");
             Require(Math.Abs(page.Letters[2].Box.Bottom - (paper.Height - 20)) < 0.001f,
                 "펼친 끝단을 포함한 총길이에서 이름 위치 계산");
@@ -62,6 +64,12 @@ namespace Bongtu
                 Require(aligned.FeedOffsetMm(210) == expected, "A4 가장자리 급지");
                 Require(aligned.Letters[0].Box == page.Letters[0].Box, "급지 위치와 무관한 봉투 내 글자 위치");
             }
+            var longest = new Inscription(paper, adjust, new string('부', 28), new string('김', 20));
+            Require(longest.Letters.Count == 48 && longest.FitsEnvelope(), "최대 길이 이름과 부서 출력");
+            Require(longest.Letters[20].Box.X > longest.Letters[47].Box.X, "긴 부서명 오른쪽 열부터 읽기");
+            for (int i = 0; i < longest.Letters.Count; i++)
+                for (int j = 0; j < i; j++)
+                    Require(!longest.Letters[i].Box.IntersectsWith(longest.Letters[j].Box), "글자 사이 간격");
             adjust.Down = 25;
             Require(!new Inscription(paper, adjust, "", "홍길동").FitsEnvelope(), "봉투 밖 보정 감지");
         }
