@@ -19,7 +19,9 @@ namespace Bongtu
             if (Environment.OSVersion.Platform == PlatformID.Win32NT) SetProcessDPIAware();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new MainWindow());
+            using (var icon = new Icon(typeof(App), "BongtuPrint.ico"))
+            using (var window = new MainWindow { Icon = icon })
+                Application.Run(window);
         }
     }
 
@@ -231,6 +233,7 @@ namespace Bongtu
         {
             using (var dialog = new Calibration(settings.For(Printer, Paper.Name), UpdatePreview))
             {
+                dialog.Icon = Icon;
                 if (dialog.ShowDialog(this) == DialogResult.OK)
                 {
                     settings.Put(dialog.Value);
