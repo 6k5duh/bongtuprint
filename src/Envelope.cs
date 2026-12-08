@@ -10,20 +10,20 @@ namespace Bongtu
     internal sealed class Envelope
     {
         public readonly string Name;
-        // Windows DEVMODE uses tenths of a millimetre.
-        public readonly short Width10, Height10;
-        private Envelope(string name, short width, short height)
+        // Millimetres from edge to edge, including the unfolded flap.
+        public readonly float Width, Height;
+        private Envelope(string name, float width, float height)
         {
             Name = name;
-            Width10 = width;
-            Height10 = height;
+            Width = width;
+            Height = height;
         }
-        public float Width { get { return Width10 / 10f; } }
-        public float Height { get { return Height10 / 10f; } }
         public string SizeText { get { return string.Format("{0:0.#} × {1:0.#} mm", Width, Height); } }
-        public static readonly Envelope Company = new Envelope("회사 봉투", 1003, 2400);
-        public static readonly Envelope Union = new Envelope("조합 봉투", 1005, 2390);
+        public static readonly Envelope Company = new Envelope("회사 봉투", 100.3f, 240);
+        public static readonly Envelope Union = new Envelope("조합 봉투", 100.5f, 239);
     }
+
+    public enum FeedAlignment { Center, Left, Right }
 
     public sealed class Adjustment
     {
@@ -31,6 +31,7 @@ namespace Bongtu
         public string EnvelopeName = "";
         public decimal Right, Down;
         public bool Reverse;
+        public FeedAlignment Feed;
     }
 
     internal sealed class Letter
@@ -45,11 +46,13 @@ namespace Bongtu
         public readonly Envelope Paper;
         public readonly List<Letter> Letters = new List<Letter>();
         public readonly bool Reverse;
+        readonly FeedAlignment feed;
 
         public Inscription(Envelope paper, Adjustment adjustment, string department, string name)
         {
             Paper = paper;
             Reverse = adjustment.Reverse;
+            feed = adjustment.Feed;
             float x = 16 + (float)adjustment.Right;
             float bottom = paper.Height - 19 + (float)adjustment.Down;
             AddColumn(name, x, bottom, 6.2f, 8f);
@@ -72,16 +75,18 @@ namespace Bongtu
             }
         }
 
-        public bool Fits(RectangleF printable)
+        public bool FitsEnvelope()
         {
-            foreach (Letter letter in Letters)
-            {
-                RectangleF r = letter.Box;
-                if (Reverse)
-                    r = new RectangleF(Paper.Width - r.Right, Paper.Height - r.Bottom, r.Width, r.Height);
-                if (!printable.Contains(r)) return false;
-            }
-            return true;
+            var bounds = new RectangleF(0, 0, Paper.Width, Paper.Height);
+            return Letters.TrueForAll(letter => bounds.Contains(letter.Box));
+        }
+
+        // A wider driver page sets the feed guide origin, never the inscription scale.
+        public float FeedOffsetMm(float driverWidthMm)
+        {
+            if (driverWidthMm <= 0 || feed == FeedAlignment.Left) return 0;
+            float difference = driverWidthMm - Paper.Width;
+            return feed == FeedAlignment.Right ? difference : difference / 2;
         }
 
         // Caller supplies a world transform mapping millimetres to device pixels.

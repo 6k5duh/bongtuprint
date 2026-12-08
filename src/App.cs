@@ -194,7 +194,7 @@ namespace Bongtu
                     ?? list.FirstOrDefault(p => p == defaultName) ?? list.FirstOrDefault();
                 if (chosen != null) printers.SelectedItem = chosen;
                 status.Text = chosen == null ? "Windows에서 프린터를 추가한 후 새로 고침을 누르세요." :
-                    "봉투 뒷면이 인쇄되도록 급지해 주세요.";
+                    "덮개를 펼치고 봉투 뒷면이 인쇄되도록 급지해 주세요.";
             }
             catch (Exception e) { status.Text = "프린터 목록을 읽을 수 없습니다. " + e.Message; }
             initializing = previous;
@@ -250,7 +250,7 @@ namespace Bongtu
             var sheet = new Inscription(Paper, settings.For(printer, Paper.Name), department.Text, name.Text);
             busy = true;
             editor.Enabled = false;
-            status.Text = "용지 크기와 인쇄 영역을 확인하고 있습니다…";
+            status.Text = "봉투 1장을 프린터에 보내고 있습니다…";
             try
             {
                 await Task.Run(() => WindowsPrint.Print(printer, sheet));

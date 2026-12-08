@@ -51,31 +51,40 @@ namespace Bongtu
                 GraphicsState label = g.Save();
                 g.TranslateTransform(guideX + 11*ui, y+h/2);
                 g.RotateTransform(90);
-                g.DrawString(Page.Paper.Height.ToString("0.#") + " mm", font, brush, PointF.Empty, centered);
+                g.DrawString("펼친 길이  " + Page.Paper.Height.ToString("0.#") + " mm", font, brush, PointF.Empty, centered);
                 g.Restore(label);
             }
-            using (var shadow = new SolidBrush(Color.FromArgb(43, 62, 70, 56)))
-                g.FillRectangle(shadow, x+2*ui, y+3*ui, w, h);
-            g.FillRectangle(Brushes.White, x, y, w, h);
             GraphicsState sheet = g.Save();
             g.TranslateTransform(x, y);
             g.ScaleTransform(scale, scale);
             float width = Page.Paper.Width, height = Page.Paper.Height;
             if (Page.Reverse) { g.TranslateTransform(width, height); g.RotateTransform(180); }
-            using (var seam = new Pen(Color.FromArgb(222, 225, 217), 0.42f))
-            using (var flap = new SolidBrush(Color.FromArgb(248, 249, 244)))
+            // The flap shape is illustrative. Its tip and the base span the specified total height.
+            const float fold = 21f;
+            PointF[] outline = { new PointF(0, fold), new PointF(7, 2), new PointF(11, 0),
+                new PointF(width-11, 0), new PointF(width-7, 2), new PointF(width, fold),
+                new PointF(width, height), new PointF(0, height) };
+            using (var paper = new GraphicsPath())
+            using (var seam = new Pen(Theme.Line, 0.5f))
+            using (var flap = new SolidBrush(Color.FromArgb(243, 245, 237)))
+            using (var shadow = new SolidBrush(Color.FromArgb(43, 62, 70, 56)))
             {
-                g.DrawLine(seam, width / 2, 19, width / 2, height - 8);
-                PointF[] top = { PointF.Empty, new PointF(width, 0), new PointF(width-5, 16),
-                    new PointF(width/2, 21), new PointF(5, 16) };
-                g.FillPolygon(flap, top);
-                g.DrawPolygon(seam, top);
+                paper.AddPolygon(outline);
+                GraphicsState shadowState = g.Save();
+                float offset = (Page.Reverse ? -ui : ui) / scale;
+                g.TranslateTransform(2 * offset, 3 * offset);
+                g.FillPath(shadow, paper);
+                g.Restore(shadowState);
+                g.FillPath(Brushes.White, paper);
+                g.DrawPath(seam, paper);
+                g.SetClip(paper, CombineMode.Intersect);
+                g.FillRectangle(flap, 0, 0, width, fold);
+                g.DrawLine(seam, 0, fold, width, fold);
+                g.DrawLine(seam, width / 2, fold, width / 2, height - 8);
                 g.DrawLines(seam, new[] { new PointF(0, height), new PointF(5, height-8),
                     new PointF(width-5, height-8), new PointF(width, height) });
-                g.DrawRectangle(seam, 0, 0, width, height);
+                Page.Draw(g, Sample ? Theme.Muted : Color.Black, false);
             }
-            g.SetClip(new RectangleF(0, 0, width, height), CombineMode.Intersect);
-            Page.Draw(g, Sample ? Theme.Muted : Color.Black, false);
             g.Restore(sheet);
         }
     }

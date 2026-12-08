@@ -34,8 +34,9 @@ namespace Bongtu
             Require(page.Letters[0].Box.Bottom <= page.Letters[1].Box.Top, "세로쓰기");
             Require(page.Letters[3].Box.Left > page.Letters[0].Box.Right, "이름 오른쪽 부서");
             Require(page.Letters[3].FontSize < page.Letters[0].FontSize, "부서의 글자 크기");
-            Require(page.Fits(new RectangleF(3, 4, paper.Width-6, paper.Height-8)), "기본 위치");
-            Require(!page.Fits(new RectangleF(0, 0, 2, 2)), "잘림 감지");
+            Require(page.FitsEnvelope(), "기본 위치");
+            Require(Math.Abs(page.Letters[2].Box.Bottom - (paper.Height - 20)) < 0.001f,
+                "펼친 끝단을 포함한 총길이에서 이름 위치 계산");
             using (var image = Render(page))
             {
                 foreach (var letter in page.Letters)
@@ -50,17 +51,25 @@ namespace Bongtu
                     Require(ink > 10, "한글 글리프 출력 " + letter.Text);
                 }
             }
-            float actual = (float)Math.Round(paper.Width * 600 / 25.4) * 25.4f / 600;
-            Require(WindowsPrint.CorrectSheet(actual, paper.Height, paper, 600, 600), "장치 단위 반올림");
-            Require(!WindowsPrint.CorrectSheet(210, 297, paper, 600, 600), "A4 대체 차단");
-            Envelope other = paper == Envelope.Company ? Envelope.Union : Envelope.Company;
-            Require(!WindowsPrint.CorrectSheet(other.Width, other.Height, paper, 600, 600), "다른 봉투 규격");
+            Require(Math.Abs(page.FeedOffsetMm(210) - (210 - paper.Width) / 2) < 0.001f, "A4 가운데 급지");
+            Require(page.FeedOffsetMm(paper.Width) == 0, "봉투 규격 급지");
+            Require(page.FeedOffsetMm(0) == 0, "급지 폭 미제공 시 원점");
+            foreach (var alignment in new[] { FeedAlignment.Left, FeedAlignment.Right })
+            {
+                adjust.Feed = alignment;
+                var aligned = new Inscription(paper, adjust, "총무부", "홍길동");
+                float expected = alignment == FeedAlignment.Left ? 0 : 210 - paper.Width;
+                Require(aligned.FeedOffsetMm(210) == expected, "A4 가장자리 급지");
+                Require(aligned.Letters[0].Box == page.Letters[0].Box, "급지 위치와 무관한 봉투 내 글자 위치");
+            }
+            adjust.Down = 25;
+            Require(!new Inscription(paper, adjust, "", "홍길동").FitsEnvelope(), "봉투 밖 보정 감지");
         }
 
         public static void Main()
         {
-            Require(Envelope.Company.Width10 == 1003 && Envelope.Company.Height10 == 2400, "회사 규격");
-            Require(Envelope.Union.Width10 == 1005 && Envelope.Union.Height10 == 2390, "조합 규격");
+            Require(Envelope.Company.Width == 100.3f && Envelope.Company.Height == 240, "회사 규격");
+            Require(Envelope.Union.Width == 100.5f && Envelope.Union.Height == 239, "조합 규격");
             foreach (var paper in new[] { Envelope.Company, Envelope.Union })
                 foreach (bool reverse in new[] { false, true }) CheckSheet(paper, reverse);
             var nameOnly = new Inscription(Envelope.Company, new Adjustment(), "  ", "  이준  ");
@@ -73,16 +82,16 @@ namespace Bongtu
                 var prefs = new Preferences { LastPrinter = "P1566", LastEnvelope = Envelope.Company.Name };
                 var a = prefs.For("P1566", Envelope.Company.Name);
                 a.Right = 1.5m; prefs.Put(a); prefs.Save(path);
-                a.Down = -2; a.Reverse = true; prefs.Put(a); prefs.Save(path);
+                a.Down = -2; a.Reverse = true; a.Feed = FeedAlignment.Right; prefs.Put(a); prefs.Save(path);
                 var loaded = Preferences.Load(path);
                 Require(loaded.LastPrinter == "P1566" && loaded.LastEnvelope == Envelope.Company.Name, "마지막 선택");
                 var saved = loaded.For("P1566", Envelope.Company.Name);
-                Require(saved.Right == 1.5m && saved.Down == -2 && saved.Reverse, "보정 저장 및 재읽기");
+                Require(saved.Right == 1.5m && saved.Down == -2 && saved.Reverse && saved.Feed == FeedAlignment.Right, "보정 저장 및 재읽기");
                 Require(!loaded.For("다른 프린터", Envelope.Company.Name).Reverse, "프린터별 보정");
                 Require(loaded.For("P1566", Envelope.Union.Name).Right == 0, "봉투별 보정");
             }
             finally { if (File.Exists(path)) File.Delete(path); }
-            Console.WriteLine("두 규격, 한글 렌더링, 회전·보정, 용지 검사, 설정 재읽기 통과");
+            Console.WriteLine("두 규격, 한글 렌더링, 회전·보정, A4 급지 위치, 설정 재읽기 통과");
         }
     }
 }
