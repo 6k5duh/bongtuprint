@@ -9,6 +9,7 @@ namespace Bongtu
 {
     internal sealed class Envelope
     {
+        internal const float FlapDepth = 21f; // Illustrated flap, included in total height.
         public readonly string Name;
         // Millimetres from edge to edge, including the unfolded flap.
         public readonly float Width, Height;
@@ -63,32 +64,60 @@ namespace Bongtu
         public readonly Envelope Paper;
         public readonly List<Letter> Letters = new List<Letter>();
         public readonly bool Reverse;
+        public readonly bool IsFront;
         readonly FeedAlignment feed;
 
-        public Inscription(Envelope paper, Adjustment adjustment, string department, string name)
+        Inscription(Envelope paper, Adjustment adjustment, bool isFront)
         {
             Paper = paper;
             Reverse = adjustment.Reverse;
             feed = adjustment.Feed;
+            IsFront = isFront;
+        }
+
+        public Inscription(Envelope paper, Adjustment adjustment, string department, string name)
+            : this(paper, adjustment, false)
+        {
             float x = 16 + (float)adjustment.Right;
             float bottom = paper.Height - 19 + (float)adjustment.Down;
             // Reserve the same space for the open flap even after position calibration.
             int nameRows = (int)((paper.Height - 19 - 20) / RowPitch);
             int deptRows = (int)((paper.Height - 23 - 20) / RowPitch);
-            int nameColumns = AddColumns(name, x, bottom, nameRows);
-            AddColumns(department, x + ColumnPitch * nameColumns, bottom - 4, deptRows);
+            int nameColumns = AddColumns(TextElements(name), x, bottom, nameRows);
+            AddColumns(TextElements(department), x + ColumnPitch * nameColumns, bottom - 4, deptRows);
         }
 
-        private int AddColumns(string text, float leftColumnX, float bottom, int maxRows)
+        internal static int FrontMaxLength(Envelope paper)
         {
-            string clean = text.Trim().Normalize(NormalizationForm.FormC);
-            int[] starts = StringInfo.ParseCombiningCharacters(clean);
-            int columns = Math.Max(1, (starts.Length + maxRows - 1) / maxRows);
-            int rows = (starts.Length + columns - 1) / columns;
-            for (int i = 0; i < starts.Length; i++)
+            return (int)((paper.Height - Envelope.FlapDepth) / RowPitch);
+        }
+
+        public static Inscription Front(Envelope paper, Adjustment adjustment, string phrase)
+        {
+            var page = new Inscription(paper, adjustment, true);
+            var elements = TextElements(phrase);
+            float centerY = (paper.Height + Envelope.FlapDepth) / 2 + (float)adjustment.Down;
+            float bottom = centerY + elements.Count * RowPitch / 2;
+            page.AddColumns(elements, paper.Width / 2 + (float)adjustment.Right,
+                bottom, Math.Max(1, elements.Count));
+            return page;
+        }
+
+        static List<string> TextElements(string text)
+        {
+            var result = new List<string>();
+            var iterator = StringInfo.GetTextElementEnumerator(text.Trim().Normalize(NormalizationForm.FormC));
+            while (iterator.MoveNext()) result.Add(iterator.GetTextElement());
+            return result;
+        }
+
+        private int AddColumns(List<string> elements, float leftColumnX, float bottom, int maxRows)
+        {
+            int columns = Math.Max(1, (elements.Count + maxRows - 1) / maxRows);
+            int rows = (elements.Count + columns - 1) / columns;
+            for (int i = 0; i < elements.Count; i++)
             {
-                int end = i + 1 == starts.Length ? clean.Length : starts[i + 1];
-                string value = clean.Substring(starts[i], end - starts[i]);
+                string value = elements[i];
                 if (string.IsNullOrWhiteSpace(value)) continue;
                 // Read down each column, starting at the rightmost column of the field.
                 float x = leftColumnX + (columns - 1 - i / rows) * ColumnPitch;
@@ -102,7 +131,8 @@ namespace Bongtu
 
         public bool FitsEnvelope()
         {
-            var bounds = new RectangleF(0, 0, Paper.Width, Paper.Height);
+            float top = IsFront ? Envelope.FlapDepth : 0;
+            var bounds = new RectangleF(0, top, Paper.Width, Paper.Height - top);
             return Letters.TrueForAll(letter => bounds.Contains(letter.Box));
         }
 

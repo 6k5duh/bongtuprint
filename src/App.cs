@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Drawing.Printing;
+using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
@@ -27,17 +28,24 @@ namespace Bongtu
 
     internal sealed class MainWindow : Form
     {
-        readonly TextBox department = new TextBox(), name = new TextBox();
+        readonly TextBox department = new TextBox(), name = new TextBox(), custom = new TextBox();
+        readonly ComboBox occasions = new ComboBox();
+        readonly RadioButton front = new RadioButton(), back = new RadioButton();
+        readonly TableLayoutPanel senderFields = InputPanel(), frontFields = InputPanel();
+        readonly Label customLabel = LabelText("직접 입력 문구", 10, false);
         readonly RadioButton company = new RadioButton(), union = new RadioButton();
         readonly ComboBox printers = new ComboBox();
         readonly Label previewLabel = new Label(), status = new Label();
         readonly Preview preview = new Preview();
         readonly Button submit = new Button(), adjust = new Button();
         readonly Preferences settings = Preferences.Load(Preferences.Location);
-        readonly TableLayoutPanel editor = Stack(12);
+        readonly TableLayoutPanel editor = Stack(8);
         bool initializing = true, busy;
         Envelope Paper { get { return union.Checked ? Envelope.Union : Envelope.Company; } }
         string Printer { get { return printers.SelectedItem as string ?? ""; } }
+
+        string SideName { get { return front.Checked ? "전면" : "후면"; } }
+        string FeedHint { get { return "덮개를 펼치고 봉투 " + SideName + "이 인쇄되도록 급지해 주세요."; } }
 
         public MainWindow()
         {
@@ -68,16 +76,40 @@ namespace Bongtu
             shell.Controls.Add(body, 0, 1);
             editor.Padding = new Padding(25, 12, 25, 18);
             body.Controls.Add(editor, 0, 0);
-            int[] heights = { 36, 25, 36, 25, 38, 40, 68, 42, 35, 32 };
-            foreach (int height in heights) editor.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
+            foreach (int height in new[] { 160, 40, 68, 42, 35, 32 })
+                editor.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
             editor.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             editor.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
-            editor.Controls.Add(LabelText("보내는 분", 15, true), 0, 0);
-            AddInput("소속 부서 (선택)", department, 1);
-            AddInput("이름", name, 3);
+
+            var inputs = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
+            inputs.Controls.Add(senderFields);
+            inputs.Controls.Add(frontFields);
+            frontFields.Visible = false;
+            editor.Controls.Add(inputs, 0, 0);
+            senderFields.Controls.Add(LabelText("보내는 분", 15, true), 0, 0);
+            AddInput(senderFields, LabelText("소속 부서 (선택)", 10, false), department, 1);
+            AddInput(senderFields, LabelText("이름", 10, false), name, 3);
             department.MaxLength = 28;
             name.MaxLength = 20;
-            editor.Controls.Add(LabelText("봉투 규격", 13, true), 0, 5);
+            frontFields.Controls.Add(LabelText("전면 문구", 15, true), 0, 0);
+            frontFields.Controls.Add(LabelText("경조사 선택", 10, false), 0, 1);
+            occasions.AccessibleName = "경조사 선택";
+            occasions.Dock = DockStyle.Top;
+            occasions.DropDownStyle = ComboBoxStyle.DropDownList;
+            occasions.Margin = new Padding(0, 1, 0, 0);
+            occasions.Items.AddRange(Occasion.Options);
+            frontFields.Controls.Add(occasions, 0, 2);
+            AddInput(frontFields, customLabel, custom, 3);
+            occasions.SelectedIndexChanged += delegate
+            {
+                bool direct = occasions.SelectedItem == Occasion.Custom;
+                customLabel.Visible = custom.Visible = direct;
+                UpdatePreview(null);
+                if (direct && front.Checked && !initializing) custom.Focus();
+            };
+            occasions.SelectedIndex = 0;
+
+            editor.Controls.Add(LabelText("봉투 규격", 13, true), 0, 1);
             var options = Stack(2);
             foreach (var item in new[] { company, union })
             {
@@ -89,8 +121,8 @@ namespace Bongtu
                 options.Controls.Add(item, 0, item == company ? 0 : 1);
                 item.CheckedChanged += delegate { if (item.Checked) ChangedSelection(); };
             }
-            editor.Controls.Add(options, 0, 6);
-            editor.Controls.Add(LabelText("프린터", 13, true), 0, 7);
+            editor.Controls.Add(options, 0, 2);
+            editor.Controls.Add(LabelText("프린터", 13, true), 0, 3);
             var picker = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
             picker.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             picker.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 76));
@@ -103,7 +135,7 @@ namespace Bongtu
             var refresh = new Button { Text = "새로 고침", Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 3) };
             refresh.Click += delegate { ReloadPrinters(); };
             picker.Controls.Add(refresh, 1, 0);
-            editor.Controls.Add(picker, 0, 8);
+            editor.Controls.Add(picker, 0, 4);
             adjust.Text = "인쇄 위치·방향 보정";
             adjust.AutoSize = true;
             adjust.Anchor = AnchorStyles.Left;
@@ -112,7 +144,7 @@ namespace Bongtu
             adjust.ForeColor = Theme.Green;
             adjust.Margin = Padding.Empty;
             adjust.Click += delegate { Calibrate(); };
-            editor.Controls.Add(adjust, 0, 9);
+            editor.Controls.Add(adjust, 0, 5);
             submit.Text = "봉투 1장 인쇄";
             submit.Dock = DockStyle.Fill;
             submit.Margin = Padding.Empty;
@@ -122,7 +154,7 @@ namespace Bongtu
             submit.FlatStyle = FlatStyle.Flat;
             submit.FlatAppearance.BorderSize = 0;
             submit.Click += async delegate { await Submit(); };
-            editor.Controls.Add(submit, 0, 11);
+            editor.Controls.Add(submit, 0, 7);
 
             var proof = Stack(3);
             proof.Padding = new Padding(18, 12, 18, 10);
@@ -130,7 +162,24 @@ namespace Bongtu
             proof.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
             proof.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             proof.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
-            proof.Controls.Add(LabelText("봉투 뒷면 미리보기", 13, true), 0, 0);
+            var proofHeader = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3,
+                RowCount = 1, Margin = Padding.Empty };
+            proofHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            proofHeader.Controls.Add(LabelText("봉투 미리보기", 13, true), 0, 0);
+            foreach (var side in new[] { front, back })
+            {
+                proofHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 58));
+                side.Text = side == front ? "전면" : "후면";
+                side.AccessibleName = side.Text;
+                side.TextAlign = ContentAlignment.MiddleLeft;
+                side.Dock = DockStyle.Fill;
+                side.Margin = new Padding(0, 4, 0, 4);
+                side.ForeColor = Theme.Ink;
+                proofHeader.Controls.Add(side, side == front ? 1 : 2, 0);
+            }
+            back.Checked = true;
+            front.CheckedChanged += delegate { ChangeSide(); };
+            proof.Controls.Add(proofHeader, 0, 0);
             proof.Controls.Add(preview, 0, 1);
             previewLabel.Dock = DockStyle.Fill;
             previewLabel.ForeColor = Theme.Muted;
@@ -148,7 +197,7 @@ namespace Bongtu
             union.Checked = !company.Checked;
             ReloadPrinters();
             initializing = false;
-            UpdatePreview(null);
+            ChangeSide();
             FormClosing += delegate(object sender, FormClosingEventArgs e) { if (busy) e.Cancel = true; };
             Shown += delegate { department.Focus(); };
         }
@@ -166,15 +215,31 @@ namespace Bongtu
                 Font = Theme.Font(size, bold), TextAlign = ContentAlignment.MiddleLeft };
         }
 
-        void AddInput(string label, TextBox field, int row)
+        static TableLayoutPanel InputPanel()
         {
-            editor.Controls.Add(LabelText(label, 10, false), 0, row);
+            var panel = Stack(5);
+            foreach (int height in new[] { 36, 25, 36, 25, 38 })
+                panel.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
+            return panel;
+        }
+
+        void AddInput(TableLayoutPanel panel, Label label, TextBox field, int row)
+        {
+            panel.Controls.Add(label, 0, row);
             field.Dock = DockStyle.Top;
             field.Margin = new Padding(0, 1, 0, 0);
             field.Font = Theme.Font(12);
-            field.AccessibleName = label;
+            field.AccessibleName = label.Text;
             field.TextChanged += delegate { UpdatePreview(null); };
-            editor.Controls.Add(field, 0, row + 1);
+            panel.Controls.Add(field, 0, row + 1);
+        }
+
+        void ChangeSide()
+        {
+            senderFields.Visible = !front.Checked;
+            frontFields.Visible = front.Checked;
+            if (Printer.Length > 0) status.Text = FeedHint;
+            UpdatePreview(null);
         }
 
         void ReloadPrinters()
@@ -193,8 +258,7 @@ namespace Bongtu
                     ?? list.FirstOrDefault(p => p.IndexOf("P1560", StringComparison.OrdinalIgnoreCase) >= 0)
                     ?? list.FirstOrDefault(p => p == defaultName) ?? list.FirstOrDefault();
                 if (chosen != null) printers.SelectedItem = chosen;
-                status.Text = chosen == null ? "Windows에서 프린터를 추가한 후 새로 고침을 누르세요." :
-                    "덮개를 펼치고 봉투 뒷면이 인쇄되도록 급지해 주세요.";
+                status.Text = chosen == null ? "Windows에서 프린터를 추가한 후 새로 고침을 누르세요." : FeedHint;
             }
             catch (Exception e) { status.Text = "프린터 목록을 읽을 수 없습니다. " + e.Message; }
             initializing = previous;
@@ -219,13 +283,34 @@ namespace Bongtu
         void UpdatePreview(Adjustment temporary)
         {
             if (initializing) return;
-            bool sample = name.Text.Trim().Length == 0 && department.Text.Trim().Length == 0;
             var a = temporary ?? settings.For(Printer, Paper.Name);
-            preview.Page = new Inscription(Paper, a, sample ? "총무부" : department.Text, sample ? "홍길동" : name.Text);
+            bool sample = !front.Checked && string.IsNullOrWhiteSpace(name.Text) && string.IsNullOrWhiteSpace(department.Text);
+            string hint = null;
+            bool hasInput;
+            if (front.Checked)
+            {
+                var choice = (Occasion)occasions.SelectedItem;
+                string phrase = (choice == Occasion.Custom ? custom.Text : choice.Text).Trim().Normalize();
+                int limit = Inscription.FrontMaxLength(Paper);
+                bool tooLong = StringInfo.ParseCombiningCharacters(phrase).Length > limit;
+                hasInput = phrase.Length > 0 && !tooLong;
+                preview.Page = Inscription.Front(Paper, a, tooLong ? "" : phrase);
+                if (tooLong) hint = "한 줄에 " + limit + "자까지 입력할 수 있습니다.";
+                else if (!hasInput) hint = "전면에 인쇄할 문구를 입력해 주세요.";
+            }
+            else
+            {
+                hasInput = !string.IsNullOrWhiteSpace(name.Text);
+                preview.Page = new Inscription(Paper, a, sample ? "총무부" : department.Text,
+                    sample ? "홍길동" : name.Text);
+            }
+            bool fits = preview.Page.FitsEnvelope();
+            if (!fits) hint = "글자가 봉투 밖에 있습니다. 인쇄 위치를 보정해 주세요.";
             preview.Sample = sample;
-            previewLabel.Text = (sample ? "입력 예시" : Paper.Name) + (a.Reverse ? "  ·  180° 회전" : "  ·  뒷면");
+            previewLabel.Text = hint ?? ((sample ? "입력 예시" : Paper.Name) + "  ·  " + SideName +
+                (a.Reverse ? "  ·  180° 회전" : ""));
             preview.Invalidate();
-            submit.Enabled = !busy && Printer.Length > 0 && name.Text.Trim().Length > 0;
+            submit.Enabled = !busy && Printer.Length > 0 && hasInput && fits;
             adjust.Enabled = !busy && Printer.Length > 0;
         }
 
@@ -247,14 +332,14 @@ namespace Bongtu
         {
             if (!submit.Enabled || busy) return;
             string printer = Printer;
-            var sheet = new Inscription(Paper, settings.For(printer, Paper.Name), department.Text, name.Text);
+            var sheet = preview.Page;
             busy = true;
-            editor.Enabled = false;
-            status.Text = "봉투 1장을 프린터에 보내고 있습니다…";
+            editor.Enabled = front.Enabled = back.Enabled = false;
+            status.Text = "봉투 " + SideName + " 1장을 프린터에 보내고 있습니다…";
             try
             {
                 await Task.Run(() => WindowsPrint.Print(printer, sheet));
-                status.Text = printer + " 인쇄 대기열에 봉투 1장을 보냈습니다.";
+                status.Text = printer + " 인쇄 대기열에 봉투 " + SideName + " 1장을 보냈습니다.";
                 settings.LastPrinter = printer;
                 settings.LastEnvelope = Paper.Name;
                 SaveSettings();
@@ -264,7 +349,7 @@ namespace Bongtu
                 status.Text = "인쇄가 중단되었습니다.";
                 MessageBox.Show(this, e.Message, "봉투 인쇄", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
-            finally { busy = false; editor.Enabled = true; UpdatePreview(null); }
+            finally { busy = false; editor.Enabled = front.Enabled = back.Enabled = true; UpdatePreview(null); }
         }
     }
 }

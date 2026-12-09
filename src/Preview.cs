@@ -60,7 +60,7 @@ namespace Bongtu
             float width = Page.Paper.Width, height = Page.Paper.Height;
             if (Page.Reverse) { g.TranslateTransform(width, height); g.RotateTransform(180); }
             // The flap shape is illustrative. Its tip and the base span the specified total height.
-            const float fold = 21f;
+            const float fold = Envelope.FlapDepth;
             PointF[] outline = { new PointF(0, fold), new PointF(7, 2), new PointF(11, 0),
                 new PointF(width-11, 0), new PointF(width-7, 2), new PointF(width, fold),
                 new PointF(width, height), new PointF(0, height) };
@@ -78,11 +78,14 @@ namespace Bongtu
                 g.FillPath(Brushes.White, paper);
                 g.DrawPath(seam, paper);
                 g.SetClip(paper, CombineMode.Intersect);
-                g.FillRectangle(flap, 0, 0, width, fold);
+                if (!Page.IsFront)
+                {
+                    g.FillRectangle(flap, 0, 0, width, fold);
+                    g.DrawLine(seam, width / 2, fold, width / 2, height - 8);
+                    g.DrawLines(seam, new[] { new PointF(0, height), new PointF(5, height-8),
+                        new PointF(width-5, height-8), new PointF(width, height) });
+                }
                 g.DrawLine(seam, 0, fold, width, fold);
-                g.DrawLine(seam, width / 2, fold, width / 2, height - 8);
-                g.DrawLines(seam, new[] { new PointF(0, height), new PointF(5, height-8),
-                    new PointF(width-5, height-8), new PointF(width, height) });
                 Page.Draw(g, Sample ? Theme.Muted : Color.Black, false);
             }
             g.Restore(sheet);

@@ -74,12 +74,56 @@ namespace Bongtu
             Require(!new Inscription(paper, adjust, "", "홍길동").FitsEnvelope(), "봉투 밖 보정 감지");
         }
 
+        static void CheckFront(Envelope paper, bool reverse)
+        {
+            var adjustment = new Adjustment { Right = 2, Down = -3, Reverse = reverse };
+            var page = Inscription.Front(paper, adjustment, "祝結婚");
+            Require(page.IsFront && !new Inscription(paper, adjustment, "", "김").IsFront, "전·후면 선택");
+            Require(string.Concat(page.Letters.Select(l => l.Text)) == "祝結婚", "전면 경조사 문구만 출력");
+            Require(page.FitsEnvelope(), "전면 인쇄 범위");
+            var first = page.Letters[0].Box;
+            var last = page.Letters[2].Box;
+            float centerY = (paper.Height + Envelope.FlapDepth) / 2 - 3;
+            Require(Math.Abs((first.Top + last.Bottom) / 2 - centerY) < 0.001f, "앞면 몸통의 세로 중앙");
+            foreach (var letter in page.Letters)
+                Require(Math.Abs(letter.Box.Left + letter.Box.Width / 2 - (paper.Width / 2 + 2)) < 0.001f,
+                    "한 세로줄의 가로 중앙");
+            Require(first.Bottom <= page.Letters[1].Box.Top && page.Letters[1].Box.Bottom <= last.Top,
+                "위에서 아래로 쓰기");
+            using (var image = Render(page))
+            {
+                foreach (var letter in page.Letters)
+                {
+                    var r = letter.Box;
+                    int left = (int)((reverse ? paper.Width - r.Right : r.Left) * 5);
+                    int top = (int)((reverse ? paper.Height - r.Bottom : r.Top) * 5);
+                    bool ink = false;
+                    for (int x=left; !ink && x<left+(int)(r.Width*5); x++)
+                        for (int y=top; !ink && y<top+(int)(r.Height*5); y++)
+                            ink = image.GetPixel(x,y).R < 170;
+                    Require(ink, "전면 문구 렌더링 " + letter.Text);
+                }
+            }
+            adjustment = new Adjustment();
+            int limit = Inscription.FrontMaxLength(paper);
+            Require(Inscription.Front(paper, adjustment, new string('축', limit)).FitsEnvelope(), "한 줄 최대 길이");
+            Require(!Inscription.Front(paper, adjustment, new string('축', limit+1)).FitsEnvelope(), "긴 문구 감지");
+            Require(Inscription.Front(paper, adjustment, "   ").Letters.Count == 0, "빈 직접 입력");
+            var custom = Inscription.Front(paper, adjustment, "  축 고희  ");
+            Require(string.Concat(custom.Letters.Select(l => l.Text)) == "축고희" &&
+                custom.Letters[1].Box.Top > custom.Letters[0].Box.Bottom, "직접 입력 한글 정규화와 띄어쓰기");
+        }
+
         public static void Main()
         {
             Require(Envelope.Company.Width == 100.3f && Envelope.Company.Height == 240, "회사 규격");
             Require(Envelope.Union.Width == 100.5f && Envelope.Union.Height == 239, "조합 규격");
             foreach (var paper in new[] { Envelope.Company, Envelope.Union })
-                foreach (bool reverse in new[] { false, true }) CheckSheet(paper, reverse);
+                foreach (bool reverse in new[] { false, true })
+                {
+                    CheckSheet(paper, reverse);
+                    CheckFront(paper, reverse);
+                }
             var nameOnly = new Inscription(Envelope.Company, new Adjustment(), "  ", "  이준  ");
             Require(nameOnly.Letters.Count == 2, "이름만 출력");
             var unicode = new Inscription(Envelope.Company, new Adjustment(), "", "홍");
@@ -99,7 +143,7 @@ namespace Bongtu
                 Require(loaded.For("P1566", Envelope.Union.Name).Right == 0, "봉투별 보정");
             }
             finally { if (File.Exists(path)) File.Delete(path); }
-            Console.WriteLine("두 규격, 한글 렌더링, 회전·보정, A4 급지 위치, 설정 재읽기 통과");
+            Console.WriteLine("두 규격의 전면·후면 배치, 한글·한자 렌더링, 회전·보정, A4 급지 위치, 설정 재읽기 통과");
         }
     }
 }

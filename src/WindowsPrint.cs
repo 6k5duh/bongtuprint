@@ -37,7 +37,8 @@ namespace Bongtu
 
         public static void Print(string printer, Inscription page)
         {
-            if (page.Letters.Count == 0) throw new InvalidOperationException("인쇄할 이름을 입력해 주세요.");
+            if (page.Letters.Count == 0) throw new InvalidOperationException(page.IsFront ?
+                "전면에 인쇄할 문구를 입력해 주세요." : "인쇄할 이름을 입력해 주세요.");
             if (!page.FitsEnvelope())
                 throw new InvalidOperationException("글자가 봉투 가장자리를 벗어납니다. 위치 보정에서 글자를 안쪽으로 옮겨 주세요.");
 
