@@ -33,9 +33,9 @@ namespace Bongtu
             Require(string.Concat(page.Letters.Select(l => l.Text)) == "홍길동총무부", "글자 순서");
             Require(page.Letters[0].Box.Bottom <= page.Letters[1].Box.Top, "세로쓰기");
             Require(page.Letters[3].Box.Left > page.Letters[0].Box.Right, "이름 오른쪽 부서");
-            Require(Math.Abs(Inscription.EmSizeMm - 8.81944f) < 0.0001f, "25pt 실측 크기");
-            Require(page.Letters.All(l => l.Box.Width >= Inscription.EmSizeMm &&
-                l.Box.Height >= Inscription.EmSizeMm), "이름과 부서 글자 공간");
+            Require(Math.Abs(page.EmSizeMm - 8.81944f) < 0.0001f, "25pt 실측 크기");
+            Require(page.Letters.All(l => l.Box.Width >= page.EmSizeMm &&
+                l.Box.Height >= page.EmSizeMm), "이름과 부서 글자 공간");
             Require(page.FitsEnvelope(), "기본 위치");
             Require(Math.Abs(page.Letters[2].Box.Bottom - (paper.Height - 20)) < 0.001f,
                 "펼친 끝단을 포함한 총길이에서 이름 위치 계산");
@@ -81,6 +81,7 @@ namespace Bongtu
             Require(page.IsFront && !new Inscription(paper, adjustment, "", "김").IsFront, "전·후면 선택");
             Require(string.Concat(page.Letters.Select(l => l.Text)) == "祝結婚", "전면 경조사 문구만 출력");
             Require(page.FitsEnvelope(), "전면 인쇄 범위");
+            Require(Math.Abs(page.EmSizeMm - 40f * 25.4f / 72f) < 0.0001f, "전면 40pt 실측 크기");
             var first = page.Letters[0].Box;
             var last = page.Letters[2].Box;
             float centerY = (paper.Height + Envelope.FlapDepth) / 2 - 3;
@@ -88,8 +89,10 @@ namespace Bongtu
             foreach (var letter in page.Letters)
                 Require(Math.Abs(letter.Box.Left + letter.Box.Width / 2 - (paper.Width / 2 + 2)) < 0.001f,
                     "한 세로줄의 가로 중앙");
-            Require(first.Bottom <= page.Letters[1].Box.Top && page.Letters[1].Box.Bottom <= last.Top,
-                "위에서 아래로 쓰기");
+            var middle = page.Letters[1].Box;
+            Require(page.Letters.All(l => l.Box.Width == 16 && l.Box.Height == 16), "전면 16 mm 글자 칸");
+            Require(middle.Top - first.Bottom == 16 && last.Top - middle.Bottom == 16,
+                "글자 사이 한 칸씩 띄우기");
             using (var image = Render(page))
             {
                 foreach (var letter in page.Letters)
@@ -106,12 +109,13 @@ namespace Bongtu
             }
             adjustment = new Adjustment();
             int limit = Inscription.FrontMaxLength(paper);
+            Require(limit == 7, "한 칸 띄운 전면 입력 한도");
             Require(Inscription.Front(paper, adjustment, new string('축', limit)).FitsEnvelope(), "한 줄 최대 길이");
             Require(!Inscription.Front(paper, adjustment, new string('축', limit+1)).FitsEnvelope(), "긴 문구 감지");
             Require(Inscription.Front(paper, adjustment, "   ").Letters.Count == 0, "빈 직접 입력");
             var custom = Inscription.Front(paper, adjustment, "  축 고희  ");
             Require(string.Concat(custom.Letters.Select(l => l.Text)) == "축고희" &&
-                custom.Letters[1].Box.Top > custom.Letters[0].Box.Bottom, "직접 입력 한글 정규화와 띄어쓰기");
+                custom.Letters[1].Box.Top - custom.Letters[0].Box.Top == 64, "직접 입력 한글 정규화와 띄어쓰기");
         }
 
         public static void Main()

@@ -43,8 +43,8 @@ namespace Bongtu
 
     internal sealed class Inscription
     {
-        const float PointSize = 25f;
-        internal const float EmSizeMm = PointSize * 25.4f / 72f;
+        internal float EmSizeMm { get { return (IsFront ? 40f : 25f) * 25.4f / 72f; } }
+        const float FrontCell = 16f, FrontPitch = 2 * FrontCell;
         const float RowPitch = 10f, ColumnPitch = 12.5f;
         static readonly FontFamily LetterFamily = SelectLetterFamily();
 
@@ -89,17 +89,19 @@ namespace Bongtu
 
         internal static int FrontMaxLength(Envelope paper)
         {
-            return (int)((paper.Height - Envelope.FlapDepth) / RowPitch);
+            // Only the spaces between characters consume an extra cell.
+            return 1 + (int)((paper.Height - Envelope.FlapDepth - FrontCell) / FrontPitch);
         }
 
         public static Inscription Front(Envelope paper, Adjustment adjustment, string phrase)
         {
             var page = new Inscription(paper, adjustment, true);
             var elements = TextElements(phrase);
+            float centerX = paper.Width / 2 + (float)adjustment.Right;
             float centerY = (paper.Height + Envelope.FlapDepth) / 2 + (float)adjustment.Down;
-            float bottom = centerY + elements.Count * RowPitch / 2;
-            page.AddColumns(elements, paper.Width / 2 + (float)adjustment.Right,
-                bottom, Math.Max(1, elements.Count));
+            float firstCenter = centerY - (elements.Count - 1) * FrontPitch / 2;
+            for (int i = 0; i < elements.Count; i++)
+                page.PlaceLetter(elements[i], centerX, firstCenter + i * FrontPitch - FrontCell / 2, FrontCell);
             return page;
         }
 
@@ -117,16 +119,18 @@ namespace Bongtu
             int rows = (elements.Count + columns - 1) / columns;
             for (int i = 0; i < elements.Count; i++)
             {
-                string value = elements[i];
-                if (string.IsNullOrWhiteSpace(value)) continue;
                 // Read down each column, starting at the rightmost column of the field.
                 float x = leftColumnX + (columns - 1 - i / rows) * ColumnPitch;
                 float y = bottom - (rows - i % rows) * RowPitch;
-                Letters.Add(new Letter {
-                    Text = value, Box = new RectangleF(x - RowPitch / 2, y, RowPitch, RowPitch)
-                });
+                PlaceLetter(elements[i], x, y, RowPitch);
             }
             return columns;
+        }
+
+        void PlaceLetter(string text, float centerX, float top, float cell)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return;
+            Letters.Add(new Letter { Text = text, Box = new RectangleF(centerX - cell / 2, top, cell, cell) });
         }
 
         public bool FitsEnvelope()
